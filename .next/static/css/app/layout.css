@@ -642,6 +642,9 @@ video {
 .h-full {
   height: 100%;
 }
+.max-h-60 {
+  max-height: 15rem;
+}
 .max-h-\[540px\] {
   max-height: 540px;
 }
@@ -1154,6 +1157,10 @@ video {
   --tw-text-opacity: 1;
   color: rgb(14 165 233 / var(--tw-text-opacity, 1));
 }
+.text-sky-600 {
+  --tw-text-opacity: 1;
+  color: rgb(2 132 199 / var(--tw-text-opacity, 1));
+}
 .text-white {
   --tw-text-opacity: 1;
   color: rgb(255 255 255 / var(--tw-text-opacity, 1));
@@ -1236,6 +1243,10 @@ body {
   opacity: 0.5;
 }
 
+.disabled\:opacity-60:disabled {
+  opacity: 0.6;
+}
+
 @media (min-width: 640px) {
 
   .sm\:gap-3 {
@@ -1273,6 +1284,10 @@ body {
 
   .md\:h-\[620px\] {
     height: 620px;
+  }
+
+  .md\:max-h-full {
+    max-height: 100%;
   }
 
   .md\:min-h-0 {

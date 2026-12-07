@@ -19,6 +19,8 @@ export default function InstagramApp() {
   const [activeTab, setActiveTab] = useState('home');
   const [posts, setPosts] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMorePosts, setHasMorePosts] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
   const [activeStory, setActiveStory] = useState(null);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -28,6 +30,8 @@ export default function InstagramApp() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedChat, setSelectedChat] = useState(null);
   const [chatMessage, setChatMessage] = useState('');
+  const [chatSearch, setChatSearch] = useState('');
+  const [contacts, setContacts] = useState([]);
   const [refreshing, setRefreshing] = useState(false);
   const [authMode, setAuthMode] = useState('login');
   const [authChecked, setAuthChecked] = useState(false);
@@ -44,15 +48,7 @@ export default function InstagramApp() {
     messageNotifications: true,
     darkMode: false,
   });
-  const [chatMessages, setChatMessages] = useState({
-    'maya_travels': [
-      { id: 1, text: 'Those Kyoto photos look amazing!', mine: false },
-      { id: 2, text: 'Thank you! The weather was perfect.', mine: true },
-    ],
-    'alex.codes': [
-      { id: 1, text: 'Are you joining the coding session tonight?', mine: false },
-    ],
-  });
+  const [chatMessages, setChatMessages] = useState({});
 
   const [newCaption, setNewCaption] = useState('');
   const [newLocation, setNewLocation] = useState('');
@@ -66,15 +62,38 @@ export default function InstagramApp() {
     setErrorMsg('');
 
     try {
-      const res = await fetch(`/api/posts?refresh=${Date.now()}`, { cache: 'no-store' });
+      const res = await fetch(`/api/posts?limit=30&offset=0&refresh=${Date.now()}`, { cache: 'no-store' });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to load posts');
-      setPosts(data);
+      setPosts((current) => {
+        const refreshedIds = new Set(data.map((post) => post.id));
+        return [...data, ...current.filter((post) => !refreshedIds.has(post.id))];
+      });
+      setHasMorePosts(data.length === 30);
     } catch (err) {
       setErrorMsg(err.message);
     } finally {
       setRefreshing(false);
       if (initial) setLoading(false);
+    }
+  };
+
+  const loadMorePosts = async () => {
+    if (loadingMore || !hasMorePosts) return;
+    setLoadingMore(true);
+    try {
+      const res = await fetch(`/api/posts?limit=30&offset=${posts.length}`, { cache: 'no-store' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to load more posts');
+      setPosts((current) => {
+        const existingIds = new Set(current.map((post) => post.id));
+        return [...current, ...data.filter((post) => !existingIds.has(post.id))];
+      });
+      setHasMorePosts(data.length === 30);
+    } catch (error) {
+      setErrorMsg(error.message);
+    } finally {
+      setLoadingMore(false);
     }
   };
 
@@ -107,6 +126,42 @@ export default function InstagramApp() {
   useEffect(() => {
     document.documentElement.classList.toggle('instagram-dark', settings.darkMode);
   }, [settings.darkMode]);
+
+  useEffect(() => {
+    if (!selectedChat || !currentUser) return;
+    let active = true;
+    const loadMessages = async () => {
+      try {
+        const res = await fetch(`/api/messages?with=${encodeURIComponent(selectedChat)}`, { cache: 'no-store' });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Unable to load messages');
+        if (active) setChatMessages((current) => ({ ...current, [selectedChat]: data }));
+      } catch (error) {
+        if (active) setErrorMsg(error.message);
+      }
+    };
+    loadMessages();
+    const interval = window.setInterval(loadMessages, 5000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [selectedChat, currentUser]);
+
+  useEffect(() => {
+    if (!currentUser) return;
+    fetch('/api/users', { cache: 'no-store' })
+      .then(async (res) => {
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Unable to load users');
+        setContacts(data);
+      })
+      .catch((error) => setErrorMsg(error.message));
+  }, [currentUser]);
+
+  useEffect(() => {
+    if (currentUser) refreshPosts();
+  }, [currentUser]);
 
   const handleAuthSubmit = async (event) => {
     event.preventDefault();
@@ -193,14 +248,19 @@ export default function InstagramApp() {
           currentLikes: currentPost?.likes,
         }),
       });
-      if (res.ok) {
-        const updated = await res.json();
-        setPosts((prev) =>
-          prev.map((p) => (p.id === id ? { ...p, liked: updated.liked, likes: updated.likes } : p))
-        );
-      }
+      const updated = await res.json();
+      if (!res.ok) throw new Error(updated.error || 'Unable to update like');
+      setPosts((prev) =>
+        prev.map((p) => (p.id === id ? { ...p, liked: updated.liked, likes: updated.likes } : p))
+      );
     } catch (err) {
       console.error('Like failed:', err);
+      setErrorMsg(err.message);
+      if (currentPost) {
+        setPosts((prev) => prev.map((post) => (
+          post.id === id ? { ...post, liked: currentPost.liked, likes: currentPost.likes } : post
+        )));
+      }
     }
   };
 
@@ -222,14 +282,17 @@ export default function InstagramApp() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ currentSaved: currentPost?.saved }),
       });
-      if (res.ok) {
-        const updated = await res.json();
-        setPosts((prev) =>
-          prev.map((p) => (p.id === id ? { ...p, saved: updated.saved } : p))
-        );
-      }
+      const updated = await res.json();
+      if (!res.ok) throw new Error(updated.error || 'Unable to update saved post');
+      setPosts((prev) =>
+        prev.map((p) => (p.id === id ? { ...p, saved: updated.saved } : p))
+      );
     } catch (err) {
       console.error('Save failed:', err);
+      setErrorMsg(err.message);
+      setPosts((prev) => prev.map((post) => (
+        post.id === id ? { ...post, saved: Boolean(currentPost?.saved) } : post
+      )));
     }
   };
 
@@ -246,18 +309,19 @@ export default function InstagramApp() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text }),
       });
-      if (res.ok) {
-        const createdComment = await res.json();
-        setPosts((prev) =>
-          prev.map((post) =>
-            post.id === postId
-              ? { ...post, comments: [...post.comments, createdComment] }
-              : post
-          )
-        );
-      }
+      const createdComment = await res.json();
+      if (!res.ok) throw new Error(createdComment.error || 'Unable to add comment');
+      setPosts((prev) =>
+        prev.map((post) =>
+          post.id === postId
+            ? { ...post, comments: [...post.comments, createdComment] }
+            : post
+        )
+      );
     } catch (err) {
       console.error('Comment failed:', err);
+      setErrorMsg(err.message);
+      setCommentInputs((prev) => ({ ...prev, [postId]: text }));
     }
   };
 
@@ -586,6 +650,17 @@ export default function InstagramApp() {
                       </div>
                     </article>
                   ))}
+                  {hasMorePosts && (
+                    <button
+                      type="button"
+                      onClick={loadMorePosts}
+                      disabled={loadingMore}
+                      className="flex w-full items-center justify-center gap-2 rounded-xl border border-neutral-200 bg-white py-3 text-sm font-semibold text-sky-600 disabled:opacity-60"
+                    >
+                      {loadingMore && <Loader2 className="h-4 w-4 animate-spin" />}
+                      {loadingMore ? 'Loading posts...' : 'Load more posts'}
+                    </button>
+                  )}
                 </div>
               )}
             </>
@@ -596,25 +671,35 @@ export default function InstagramApp() {
               <h2 className="text-xl font-bold mb-4">Messages</h2>
               <div className="overflow-hidden rounded-xl border border-neutral-200 bg-white md:h-[620px]">
                 <div className="grid md:grid-cols-[240px_1fr] md:min-h-[620px]">
-                  <aside className="border-b border-neutral-200 p-3 md:border-b-0 md:border-r">
-                    {[
-                      ['maya_travels', 'Thank you! The weather was perfect.', 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150'],
-                      ['alex.codes', 'Are you joining the coding session tonight?', 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150'],
-                    ].map(([name, preview, avatar]) => (
+                  <aside className="max-h-60 overflow-y-auto border-b border-neutral-200 p-3 md:max-h-full md:border-b-0 md:border-r">
+                    <input
+                      value={chatSearch}
+                      onChange={(event) => setChatSearch(event.target.value)}
+                      placeholder="Search people"
+                      className="mb-2 w-full rounded-lg bg-neutral-100 px-3 py-2 text-sm outline-none"
+                    />
+                    {contacts
+                      .filter((contact) =>
+                        `${contact.username} ${contact.fullName}`.toLowerCase().includes(chatSearch.toLowerCase())
+                      )
+                      .map(({ username, avatar, fullName }) => {
+                        const latestMessage = chatMessages[username]?.slice(-1)[0]?.text || fullName;
+                        return (
                       <button
-                        key={name}
-                        onClick={() => setSelectedChat(name)}
+                        key={username}
+                        onClick={() => setSelectedChat(username)}
                         className={`flex w-full items-center gap-3 rounded-lg p-2.5 text-left ${
-                          selectedChat === name ? 'bg-neutral-100' : 'hover:bg-neutral-50'
+                          selectedChat === username ? 'bg-neutral-100' : 'hover:bg-neutral-50'
                         }`}
                       >
                         <img src={avatar} alt="" className="h-11 w-11 rounded-full object-cover" />
                         <div className="min-w-0">
-                          <p className="text-sm font-semibold">{name}</p>
-                          <p className="truncate text-xs text-neutral-500">{preview}</p>
+                          <p className="text-sm font-semibold">{username}</p>
+                          <p className="truncate text-xs text-neutral-500">{latestMessage}</p>
                         </div>
                       </button>
-                    ))}
+                        );
+                      })}
                   </aside>
 
                   <section className="flex min-h-[400px] flex-col md:min-h-0">
@@ -640,18 +725,26 @@ export default function InstagramApp() {
                           ))}
                         </div>
                         <form
-                          onSubmit={(e) => {
+                          onSubmit={async (e) => {
                             e.preventDefault();
                             const text = chatMessage.trim();
                             if (!text) return;
-                            setChatMessages((prev) => ({
-                              ...prev,
-                              [selectedChat]: [
-                                ...(prev[selectedChat] || []),
-                                { id: Date.now(), text, mine: true },
-                              ],
-                            }));
-                            setChatMessage('');
+                            try {
+                              const res = await fetch('/api/messages', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ to: selectedChat, text }),
+                              });
+                              const data = await res.json();
+                              if (!res.ok) throw new Error(data.error || 'Unable to send message');
+                              setChatMessages((prev) => ({
+                                ...prev,
+                                [selectedChat]: [...(prev[selectedChat] || []), data],
+                              }));
+                              setChatMessage('');
+                            } catch (error) {
+                              setErrorMsg(error.message);
+                            }
                           }}
                           className="flex gap-2 border-t border-neutral-200 p-3"
                         >

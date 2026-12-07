@@ -1,8 +1,8 @@
-// File: C:\Users\harsh\OneDrive\Desktop\instagram-clone-fullstack\app\api\posts\[id]\like\route.js
-import * as entry from '../../../../../../../app/api/posts/[id]/like/route.js'
+// File: C:\Users\harsh\OneDrive\Desktop\instagram-clone-fullstack\app\api\users\route.js
+import * as entry from '../../../../../app/api/users/route.js'
 import type { NextRequest } from 'next/server.js'
 
-type TEntry = typeof import('../../../../../../../app/api/posts/[id]/like/route.js')
+type TEntry = typeof import('../../../../../app/api/users/route.js')
 
 // Check that the entry is a valid entry
 checkFields<Diff<{
