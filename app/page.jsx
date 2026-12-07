@@ -216,6 +216,7 @@ export default function InstagramApp() {
     setAuthPassword('');
     setAuthFullName('');
     setAuthError('');
+    setAuthMode('login');
   };
 
   const updateSetting = (key) => {
@@ -405,9 +406,22 @@ export default function InstagramApp() {
               </button>
             </form>
             {authMode === 'login' && (
-              <p className="mt-5 text-center text-xs text-neutral-500">
-                Demo: <strong>riya.sharma</strong> / <strong>instagram</strong>
-              </p>
+              <div className="mt-5 text-center">
+                <p className="text-xs text-neutral-500">
+                  Demo: <strong>riya.sharma</strong> / <strong>instagram</strong>
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthUsername('riya.sharma');
+                    setAuthPassword('instagram');
+                    setAuthError('');
+                  }}
+                  className="mt-2 text-xs font-semibold text-sky-600"
+                >
+                  Fill demo login
+                </button>
+              </div>
             )}
           </div>
           <div className="rounded-xl border border-neutral-200 bg-white px-6 py-5 text-center text-sm">
