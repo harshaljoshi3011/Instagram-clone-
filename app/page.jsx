@@ -1,0 +1,688 @@
+'use client';
+
+import React, { useState, useEffect } from 'react';
+import {
+  Home, Search, PlusSquare, Heart, MessageCircle, Send,
+  Bookmark, User, MoreHorizontal, X, CheckCircle2, Compass, Loader2,
+  Grid3X3, Bell
+} from 'lucide-react';
+
+const INITIAL_STORIES = [
+  { id: 1, username: 'riya.sharma', avatar: 'https://images.unsplash.com/photo-1616683693504-3ea7e9ad6fec?w=150', image: 'https://images.unsplash.com/photo-1564507592333-c60657eea523?w=800' },
+  { id: 2, username: 'alex.codes', avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150', image: 'https://images.unsplash.com/photo-1517694712202-14dd9538aa97?w=800' },
+  { id: 3, username: 'maya_travels', avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150', image: 'https://images.unsplash.com/photo-1469474968028-56623f02e42e?w=800' },
+  { id: 4, username: 'design.daily', avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150', image: 'https://images.unsplash.com/photo-1558655146-d09347e92766?w=800' },
+];
+
+export default function InstagramApp() {
+  const [activeTab, setActiveTab] = useState('home');
+  const [posts, setPosts] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [activeStory, setActiveStory] = useState(null);
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [commentInputs, setCommentInputs] = useState({});
+  const [heartAnimationId, setHeartAnimationId] = useState(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedChat, setSelectedChat] = useState(null);
+  const [chatMessage, setChatMessage] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
+  const [chatMessages, setChatMessages] = useState({
+    'maya_travels': [
+      { id: 1, text: 'Those Kyoto photos look amazing!', mine: false },
+      { id: 2, text: 'Thank you! The weather was perfect.', mine: true },
+    ],
+    'alex.codes': [
+      { id: 1, text: 'Are you joining the coding session tonight?', mine: false },
+    ],
+  });
+
+  const [newCaption, setNewCaption] = useState('');
+  const [newLocation, setNewLocation] = useState('');
+  const [newImageUrl, setNewImageUrl] = useState(
+    'https://images.unsplash.com/photo-1518770660439-4636190af475?w=800'
+  );
+
+  const refreshPosts = async ({ initial = false } = {}) => {
+    if (refreshing) return;
+    setRefreshing(true);
+    setErrorMsg('');
+
+    try {
+      const res = await fetch(`/api/posts?refresh=${Date.now()}`, { cache: 'no-store' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to load posts');
+      setPosts(data);
+    } catch (err) {
+      setErrorMsg(err.message);
+    } finally {
+      setRefreshing(false);
+      if (initial) setLoading(false);
+    }
+  };
+
+  // Fetch posts from Neon PostgreSQL API
+  useEffect(() => {
+    refreshPosts({ initial: true });
+    const refreshInterval = window.setInterval(() => {
+      refreshPosts();
+    }, 30000);
+
+    return () => window.clearInterval(refreshInterval);
+  }, []);
+
+  const toggleLike = async (id, forceLike = false) => {
+    const currentPost = posts.find((post) => post.id === id);
+    // Optimistic UI update
+    setPosts((prev) =>
+      prev.map((post) => {
+        if (post.id !== id) return post;
+        const nextLiked = forceLike ? true : !post.liked;
+        const delta = nextLiked === post.liked ? 0 : nextLiked ? 1 : -1;
+        return { ...post, liked: nextLiked, likes: post.likes + delta };
+      })
+    );
+
+    try {
+      const res = await fetch(`/api/posts/${id}/like`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          forceLike,
+          currentLiked: currentPost?.liked,
+          currentLikes: currentPost?.likes,
+        }),
+      });
+      if (res.ok) {
+        const updated = await res.json();
+        setPosts((prev) =>
+          prev.map((p) => (p.id === id ? { ...p, liked: updated.liked, likes: updated.likes } : p))
+        );
+      }
+    } catch (err) {
+      console.error('Like failed:', err);
+    }
+  };
+
+  const handleDoubleTap = (id) => {
+    toggleLike(id, true);
+    setHeartAnimationId(id);
+    setTimeout(() => setHeartAnimationId(null), 700);
+  };
+
+  const toggleSave = async (id) => {
+    const currentPost = posts.find((post) => post.id === id);
+    setPosts((prev) =>
+      prev.map((post) => (post.id === id ? { ...post, saved: !post.saved } : post))
+    );
+
+    try {
+      const res = await fetch(`/api/posts/${id}/save`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentSaved: currentPost?.saved }),
+      });
+      if (res.ok) {
+        const updated = await res.json();
+        setPosts((prev) =>
+          prev.map((p) => (p.id === id ? { ...p, saved: updated.saved } : p))
+        );
+      }
+    } catch (err) {
+      console.error('Save failed:', err);
+    }
+  };
+
+  const handleAddComment = async (e, postId) => {
+    e.preventDefault();
+    const text = (commentInputs[postId] || '').trim();
+    if (!text) return;
+
+    setCommentInputs((prev) => ({ ...prev, [postId]: '' }));
+
+    try {
+      const res = await fetch(`/api/posts/${postId}/comment`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text }),
+      });
+      if (res.ok) {
+        const createdComment = await res.json();
+        setPosts((prev) =>
+          prev.map((post) =>
+            post.id === postId
+              ? { ...post, comments: [...post.comments, createdComment] }
+              : post
+          )
+        );
+      }
+    } catch (err) {
+      console.error('Comment failed:', err);
+    }
+  };
+
+  const handleCreatePost = async (e) => {
+    e.preventDefault();
+    if (!newImageUrl.trim() || submitting) return;
+    setSubmitting(true);
+
+    try {
+      const res = await fetch('/api/posts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          image_url: newImageUrl,
+          caption: newCaption,
+          location: newLocation,
+        }),
+      });
+      const created = await res.json();
+      if (!res.ok) throw new Error(created.error || 'Failed to create post');
+
+      setPosts([created, ...posts]);
+      setNewCaption('');
+      setNewLocation('');
+      setIsCreateOpen(false);
+      setActiveTab('home');
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-neutral-50 text-neutral-900 flex flex-col md:flex-row">
+      {/* Desktop Left Sidebar */}
+      <aside className="hidden md:flex flex-col w-64 border-r border-neutral-200 bg-white p-6 fixed h-full justify-between">
+        <div>
+          <div className="mb-8 flex items-center justify-between px-2">
+            <h1 className="instagram-wordmark text-[29px] leading-none">Instagram</h1>
+          </div>
+          <nav className="space-y-2">
+            {[
+              { id: 'home', label: 'Home', icon: Home },
+              { id: 'search', label: 'Search', icon: Search },
+              { id: 'chat', label: 'Messages', icon: Send },
+              { id: 'explore', label: 'Explore', icon: Compass },
+              { id: 'saved', label: 'Saved', icon: Bookmark },
+              { id: 'notifications', label: 'Notifications', icon: Bell },
+              { id: 'profile', label: 'Profile', icon: User },
+            ].map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                onClick={() => setActiveTab(id)}
+                className={`w-full flex items-center gap-4 px-3 py-3 rounded-xl text-base transition ${
+                  activeTab === id ? 'font-bold bg-neutral-100' : 'hover:bg-neutral-50'
+                }`}
+              >
+                <Icon className="w-6 h-6" />
+                <span>{label}</span>
+              </button>
+            ))}
+            <button
+              onClick={() => setIsCreateOpen(true)}
+              className="w-full flex items-center gap-4 px-3 py-3 rounded-xl text-base hover:bg-neutral-50 transition"
+            >
+              <PlusSquare className="w-6 h-6" />
+              <span>Create</span>
+            </button>
+          </nav>
+        </div>
+
+        <div className="flex items-center gap-3 px-2 py-2">
+          <img
+            src={INITIAL_STORIES[0].avatar}
+            alt="avatar"
+            className="w-9 h-9 rounded-full object-cover"
+          />
+          <div className="text-sm">
+            <p className="font-semibold">riya.sharma</p>
+            <p className="text-neutral-500 text-xs">Mumbai, India</p>
+          </div>
+        </div>
+      </aside>
+
+      {/* Mobile Top Header */}
+      <header className="md:hidden sticky top-0 z-20 bg-white border-b border-neutral-200 px-4 py-3 flex items-center justify-between">
+        <h1 className="instagram-wordmark text-[24px] leading-none">Instagram</h1>
+        <div className="flex items-center gap-4">
+          <button onClick={() => setIsCreateOpen(true)}>
+            <PlusSquare className="w-6 h-6" />
+          </button>
+          <Heart className="w-6 h-6" />
+        </div>
+      </header>
+
+      {/* Main Content Area */}
+      <main className="flex-1 md:ml-64 pb-20 md:pb-10">
+        <div className="max-w-xl mx-auto pt-4 px-0 sm:px-4">
+          {errorMsg && (
+            <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl mb-4 text-sm">
+              <strong>Database Error:</strong> {errorMsg}. Make sure <code>DATABASE_URL</code> is configured and <code>schema.sql</code> is executed in Neon.
+            </div>
+          )}
+
+          {activeTab === 'home' && (
+            <>
+              {/* Stories Bar */}
+              <div className="bg-white border border-neutral-200 sm:rounded-xl p-4 mb-6 flex gap-4 overflow-x-auto">
+                {INITIAL_STORIES.map((story) => (
+                  <button
+                    key={story.id}
+                    onClick={() => setActiveStory(story)}
+                    className="flex flex-col items-center gap-1.5 shrink-0"
+                  >
+                    <div className="p-0.5 rounded-full bg-gradient-to-tr from-amber-500 via-pink-500 to-purple-600">
+                      <div className="p-0.5 bg-white rounded-full">
+                        <img
+                          src={story.avatar}
+                          alt={story.username}
+                          className="w-14 h-14 rounded-full object-cover"
+                        />
+                      </div>
+                    </div>
+                    <span className="text-xs text-neutral-700 truncate w-16 text-center">
+                      {story.username}
+                    </span>
+                  </button>
+                ))}
+              </div>
+
+              {/* Loading State */}
+              {loading ? (
+                <div className="flex justify-center py-16">
+                  <Loader2 className="w-8 h-8 animate-spin text-neutral-400" />
+                </div>
+              ) : (
+                <div className="space-y-6">
+                  {posts.map((post) => (
+                    <article
+                      key={post.id}
+                      className="bg-white border border-neutral-200 sm:rounded-xl overflow-hidden"
+                    >
+                      <div className="flex items-center justify-between p-3.5">
+                        <div className="flex items-center gap-3">
+                          <img
+                            src={post.avatar}
+                            alt={post.username}
+                            className="w-9 h-9 rounded-full object-cover"
+                          />
+                          <div>
+                            <div className="flex items-center gap-1">
+                              <span className="font-semibold text-sm">{post.username}</span>
+                              <CheckCircle2 className="w-3.5 h-3.5 text-sky-500 fill-sky-500 stroke-white" />
+                            </div>
+                            <p className="text-xs text-neutral-500">{post.location}</p>
+                          </div>
+                        </div>
+                        <MoreHorizontal className="w-5 h-5 text-neutral-500" />
+                      </div>
+
+                      <div
+                        onDoubleClick={() => handleDoubleTap(post.id)}
+                        className="relative bg-neutral-100 select-none cursor-pointer"
+                      >
+                        <img
+                          src={post.image}
+                          alt="post"
+                          className="w-full max-h-[540px] object-cover"
+                        />
+                        {heartAnimationId === post.id && (
+                          <div className="absolute inset-0 flex items-center justify-center bg-black/10">
+                            <Heart className="w-24 h-24 text-white fill-white animate-ping" />
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="p-3.5">
+                        <div className="flex items-center justify-between mb-2.5">
+                          <div className="flex items-center gap-4">
+                            <button onClick={() => toggleLike(post.id)}>
+                              <Heart
+                                className={`w-6 h-6 transition ${
+                                  post.liked ? 'fill-red-500 text-red-500 scale-110' : 'hover:text-neutral-500'
+                                }`}
+                              />
+                            </button>
+                            <MessageCircle className="w-6 h-6 hover:text-neutral-500" />
+                            <Send className="w-6 h-6 hover:text-neutral-500" />
+                          </div>
+                          <button onClick={() => toggleSave(post.id)}>
+                            <Bookmark
+                              className={`w-6 h-6 ${
+                                post.saved ? 'fill-neutral-900 text-neutral-900' : 'hover:text-neutral-500'
+                              }`}
+                            />
+                          </button>
+                        </div>
+
+                        <p className="font-semibold text-sm mb-1">
+                          {Number(post.likes).toLocaleString()} likes
+                        </p>
+
+                        <p className="text-sm mb-2">
+                          <span className="font-semibold mr-2">{post.username}</span>
+                          {post.caption}
+                        </p>
+
+                        {post.comments?.length > 0 && (
+                          <div className="space-y-1 mb-2">
+                            {post.comments.map((c) => (
+                              <p key={c.id} className="text-sm">
+                                <span className="font-semibold mr-2">{c.user}</span>
+                                {c.text}
+                              </p>
+                            ))}
+                          </div>
+                        )}
+
+                        <p className="text-[11px] text-neutral-400 uppercase mb-3">{post.time}</p>
+
+                        <form
+                          onSubmit={(e) => handleAddComment(e, post.id)}
+                          className="border-t border-neutral-100 pt-2.5 flex items-center gap-2"
+                        >
+                          <input
+                            type="text"
+                            placeholder="Add a comment..."
+                            value={commentInputs[post.id] || ''}
+                            onChange={(e) =>
+                              setCommentInputs({ ...commentInputs, [post.id]: e.target.value })
+                            }
+                            className="flex-1 text-sm outline-none bg-transparent"
+                          />
+                          <button
+                            type="submit"
+                            disabled={!(commentInputs[post.id] || '').trim()}
+                            className="text-sm font-semibold text-sky-500 disabled:opacity-40"
+                          >
+                            Post
+                          </button>
+                        </form>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+
+          {activeTab === 'chat' && (
+            <div className="px-4 sm:px-0">
+              <h2 className="text-xl font-bold mb-4">Messages</h2>
+              <div className="overflow-hidden rounded-xl border border-neutral-200 bg-white md:h-[620px]">
+                <div className="grid md:grid-cols-[240px_1fr] md:min-h-[620px]">
+                  <aside className="border-b border-neutral-200 p-3 md:border-b-0 md:border-r">
+                    {[
+                      ['maya_travels', 'Thank you! The weather was perfect.', 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150'],
+                      ['alex.codes', 'Are you joining the coding session tonight?', 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150'],
+                    ].map(([name, preview, avatar]) => (
+                      <button
+                        key={name}
+                        onClick={() => setSelectedChat(name)}
+                        className={`flex w-full items-center gap-3 rounded-lg p-2.5 text-left ${
+                          selectedChat === name ? 'bg-neutral-100' : 'hover:bg-neutral-50'
+                        }`}
+                      >
+                        <img src={avatar} alt="" className="h-11 w-11 rounded-full object-cover" />
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold">{name}</p>
+                          <p className="truncate text-xs text-neutral-500">{preview}</p>
+                        </div>
+                      </button>
+                    ))}
+                  </aside>
+
+                  <section className="flex min-h-[400px] flex-col md:min-h-0">
+                    {selectedChat ? (
+                      <>
+                        <div className="border-b border-neutral-200 px-4 py-3 font-semibold">
+                          {selectedChat}
+                        </div>
+                        <div className="flex-1 space-y-3 overflow-y-auto p-4">
+                          {(chatMessages[selectedChat] || []).map((message) => (
+                            <div
+                              key={message.id}
+                              className={`flex ${message.mine ? 'justify-end' : 'justify-start'}`}
+                            >
+                              <p className={`max-w-[75%] rounded-2xl px-4 py-2 text-sm ${
+                                message.mine
+                                  ? 'bg-sky-500 text-white'
+                                  : 'bg-neutral-100 text-neutral-900'
+                              }`}>
+                                {message.text}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            const text = chatMessage.trim();
+                            if (!text) return;
+                            setChatMessages((prev) => ({
+                              ...prev,
+                              [selectedChat]: [
+                                ...(prev[selectedChat] || []),
+                                { id: Date.now(), text, mine: true },
+                              ],
+                            }));
+                            setChatMessage('');
+                          }}
+                          className="flex gap-2 border-t border-neutral-200 p-3"
+                        >
+                          <input
+                            value={chatMessage}
+                            onChange={(e) => setChatMessage(e.target.value)}
+                            placeholder="Message..."
+                            className="min-w-0 flex-1 rounded-full border border-neutral-300 px-4 py-2 text-sm outline-none"
+                          />
+                          <button
+                            type="submit"
+                            disabled={!chatMessage.trim()}
+                            className="text-sm font-semibold text-sky-500 disabled:opacity-40"
+                          >
+                            Send
+                          </button>
+                        </form>
+                      </>
+                    ) : (
+                      <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
+                        <Send className="mb-3 h-12 w-12 text-neutral-300" />
+                        <p className="font-semibold">Your Messages</p>
+                        <p className="mt-1 text-sm text-neutral-500">Select a conversation to start chatting.</p>
+                      </div>
+                    )}
+                  </section>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'search' && (
+            <div className="px-4 sm:px-0">
+              <h2 className="text-xl font-bold mb-4">Search</h2>
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search people, locations or captions"
+                className="w-full rounded-xl border border-neutral-200 bg-white px-4 py-3 text-sm outline-none focus:border-neutral-400"
+              />
+              <div className="mt-5 space-y-2">
+                {posts
+                  .filter((post) =>
+                    `${post.username} ${post.location} ${post.caption}`
+                      .toLowerCase()
+                      .includes(searchQuery.toLowerCase())
+                  )
+                  .map((post) => (
+                    <button
+                      key={post.id}
+                      onClick={() => setActiveTab('explore')}
+                      className="w-full flex items-center gap-3 rounded-xl bg-white p-3 text-left hover:bg-neutral-100"
+                    >
+                      <img src={post.avatar} alt="" className="h-11 w-11 rounded-full object-cover" />
+                      <div className="min-w-0">
+                        <p className="font-semibold text-sm">{post.username}</p>
+                        <p className="truncate text-xs text-neutral-500">{post.location}</p>
+                      </div>
+                    </button>
+                  ))}
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'notifications' && (
+            <div className="px-4 sm:px-0">
+              <h2 className="text-xl font-bold mb-4">Notifications</h2>
+              <div className="space-y-2">
+                {[
+                  ['maya_travels', 'liked your photo.', '2m'],
+                  ['alex.codes', 'started following you.', '18m'],
+                  ['design.daily', 'mentioned you in a comment.', '1h'],
+                ].map(([name, text, time]) => (
+                  <div key={`${name}-${time}`} className="flex items-center gap-3 rounded-xl bg-white p-3">
+                    <div className="h-11 w-11 rounded-full bg-gradient-to-tr from-amber-400 via-pink-500 to-purple-600" />
+                    <p className="flex-1 text-sm"><strong>{name}</strong> {text}</p>
+                    <span className="text-xs text-neutral-400">{time}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {(activeTab === 'explore' || activeTab === 'saved') && (
+            <div>
+              <h2 className="text-lg font-bold mb-4 px-4 sm:px-0 capitalize">{activeTab}</h2>
+              <div className="grid grid-cols-3 gap-1 sm:gap-3">
+                {(activeTab === 'saved' ? posts.filter((p) => p.saved) : posts).map((post) => (
+                  <div key={post.id} className="aspect-square bg-neutral-200 overflow-hidden">
+                    <img src={post.image} alt="" className="w-full h-full object-cover" />
+                  </div>
+                ))}
+              </div>
+              {activeTab === 'saved' && posts.filter((p) => p.saved).length === 0 && (
+                <p className="text-center text-neutral-500 py-16 text-sm">
+                  No saved posts yet. Bookmark a post from your feed!
+                </p>
+              )}
+            </div>
+          )}
+
+          {activeTab === 'profile' && (
+            <div className="bg-white border border-neutral-200 sm:rounded-xl p-6">
+              <div className="flex items-center gap-6 mb-6">
+                <img
+                  src={INITIAL_STORIES[0].avatar}
+                  alt="profile"
+                  className="w-20 h-20 rounded-full object-cover"
+                />
+                <div>
+                  <h2 className="text-xl font-bold">riya.sharma</h2>
+                  <p className="text-sm text-neutral-600 mt-1">
+                    Mumbai | Travel & fashion creator ✨
+                  </p>
+                  <div className="flex gap-5 mt-3 text-sm">
+                    <span><strong>{posts.length}</strong> posts</span>
+                    <span><strong>1,420</strong> followers</span>
+                    <span><strong>310</strong> following</span>
+                  </div>
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5 border-t border-neutral-200 pt-4">
+                {posts.map((p) => (
+                  <img key={p.id} src={p.image} alt="" className="aspect-square object-cover" />
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </main>
+
+      {/* Mobile Bottom Nav */}
+      <nav className="md:hidden fixed bottom-0 inset-x-0 bg-white border-t border-neutral-200 flex justify-around py-3 z-20">
+        <button onClick={() => setActiveTab('home')}><Home className="w-6 h-6" /></button>
+        <button onClick={() => setActiveTab('explore')}><Search className="w-6 h-6" /></button>
+        <button onClick={() => setIsCreateOpen(true)}><PlusSquare className="w-6 h-6" /></button>
+        <button onClick={() => setActiveTab('chat')}><Send className="w-6 h-6" /></button>
+        <button onClick={() => setActiveTab('saved')}><Bookmark className="w-6 h-6" /></button>
+        <button onClick={() => setActiveTab('profile')}><User className="w-6 h-6" /></button>
+      </nav>
+
+      {/* Story Viewer Modal */}
+      {activeStory && (
+        <div className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4">
+          <div className="relative max-w-sm w-full aspect-[9/16] rounded-2xl overflow-hidden bg-neutral-900">
+            <img src={activeStory.image} alt="story" className="w-full h-full object-cover" />
+            <div className="absolute top-0 inset-x-0 p-4 bg-gradient-to-b from-black/70 to-transparent flex items-center justify-between text-white">
+              <div className="flex items-center gap-2.5">
+                <img src={activeStory.avatar} alt="" className="w-8 h-8 rounded-full object-cover" />
+                <span className="font-semibold text-sm">{activeStory.username}</span>
+              </div>
+              <button onClick={() => setActiveStory(null)}>
+                <X className="w-6 h-6" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Create Post Modal */}
+      {isCreateOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleCreatePost}
+            className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl"
+          >
+            <div className="flex items-center justify-between border-b pb-3">
+              <h3 className="font-bold text-base">Create new post</h3>
+              <button type="button" onClick={() => setIsCreateOpen(false)}>
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-neutral-600 mb-1">Image URL</label>
+              <input
+                type="url"
+                required
+                value={newImageUrl}
+                onChange={(e) => setNewImageUrl(e.target.value)}
+                className="w-full border border-neutral-300 rounded-lg px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-neutral-600 mb-1">Location</label>
+              <input
+                type="text"
+                placeholder="e.g., Pune, India"
+                value={newLocation}
+                onChange={(e) => setNewLocation(e.target.value)}
+                className="w-full border border-neutral-300 rounded-lg px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-neutral-600 mb-1">Caption</label>
+              <textarea
+                rows={3}
+                placeholder="Write a caption..."
+                value={newCaption}
+                onChange={(e) => setNewCaption(e.target.value)}
+                className="w-full border border-neutral-300 rounded-lg px-3 py-2 text-sm"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="w-full bg-sky-500 hover:bg-sky-600 disabled:opacity-50 text-white font-semibold py-2.5 rounded-lg text-sm transition"
+            >
+              {submitting ? 'Sharing to Neon DB...' : 'Share Post'}
+            </button>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

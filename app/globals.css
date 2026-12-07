@@ -1,0 +1,15 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body {
+  background-color: #fafafa;
+  color: #171717;
+}
+
+.instagram-wordmark {
+  font-family: "Brush Script MT", "Segoe Script", "URW Chancery L", cursive;
+  font-weight: 700;
+  letter-spacing: -1.5px;
+  color: #262626;
+}
