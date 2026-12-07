@@ -4,7 +4,8 @@ import React, { useState, useEffect } from 'react';
 import {
   Home, Search, PlusSquare, Heart, MessageCircle, Send,
   Bookmark, User, MoreHorizontal, X, CheckCircle2, Compass, Loader2,
-  Grid3X3, Bell
+  Grid3X3, Bell, LogOut, Settings, ChevronRight, Lock, UserRound,
+  Moon, CircleHelp
 } from 'lucide-react';
 
 const INITIAL_STORIES = [
@@ -28,6 +29,21 @@ export default function InstagramApp() {
   const [selectedChat, setSelectedChat] = useState(null);
   const [chatMessage, setChatMessage] = useState('');
   const [refreshing, setRefreshing] = useState(false);
+  const [authMode, setAuthMode] = useState('login');
+  const [authChecked, setAuthChecked] = useState(false);
+  const [currentUser, setCurrentUser] = useState(null);
+  const [authUsername, setAuthUsername] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [authFullName, setAuthFullName] = useState('');
+  const [authError, setAuthError] = useState('');
+  const [settings, setSettings] = useState({
+    privateAccount: false,
+    activityStatus: true,
+    storyReplies: true,
+    postNotifications: true,
+    messageNotifications: true,
+    darkMode: false,
+  });
   const [chatMessages, setChatMessages] = useState({
     'maya_travels': [
       { id: 1, text: 'Those Kyoto photos look amazing!', mine: false },
@@ -71,6 +87,123 @@ export default function InstagramApp() {
 
     return () => window.clearInterval(refreshInterval);
   }, []);
+
+  useEffect(() => {
+    try {
+      const savedSession = JSON.parse(localStorage.getItem('instagram_demo_session') || 'null');
+      if (savedSession) setCurrentUser(savedSession);
+      const savedSettings = JSON.parse(localStorage.getItem('instagram_demo_settings') || 'null');
+      if (savedSettings) setSettings((current) => ({ ...current, ...savedSettings }));
+    } catch {
+      localStorage.removeItem('instagram_demo_session');
+    } finally {
+      setAuthChecked(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('instagram-dark', settings.darkMode);
+  }, [settings.darkMode]);
+
+  const handleAuthSubmit = (event) => {
+    event.preventDefault();
+    setAuthError('');
+
+    const username = authUsername.trim().replace(/^@/, '').toLowerCase();
+    const password = authPassword;
+    if (!username || !password) {
+      setAuthError('Please enter your username and password.');
+      return;
+    }
+
+    if (authMode === 'login') {
+      const demoAccounts = [
+        { username: 'riya.sharma', password: 'instagram', fullName: 'Riya Sharma' },
+        { username: 'alex.codes', password: 'instagram', fullName: 'Alex Verma' },
+        { username: 'maya_travels', password: 'instagram', fullName: 'Maya Sharma' },
+      ];
+      let savedAccounts = [];
+      try {
+        savedAccounts = JSON.parse(localStorage.getItem('instagram_demo_accounts') || '[]');
+      } catch {
+        savedAccounts = [];
+      }
+
+      const account = [...demoAccounts, ...savedAccounts].find(
+        (item) => item.username === username && item.password === password
+      );
+      if (!account) {
+        setAuthError('Incorrect username or password.');
+        return;
+      }
+
+      const session = {
+        username: account.username,
+        fullName: account.fullName,
+        avatar: account.username === 'riya.sharma'
+          ? 'https://images.unsplash.com/photo-1616683693504-3ea7e9ad6fec?w=150'
+          : account.username === 'maya_travels'
+            ? 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150'
+            : 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150',
+      };
+      localStorage.setItem('instagram_demo_session', JSON.stringify(session));
+      setCurrentUser(session);
+      setAuthPassword('');
+      return;
+    }
+
+    const fullName = authFullName.trim();
+    if (!fullName) {
+      setAuthError('Please enter your full name.');
+      return;
+    }
+    if (password.length < 6) {
+      setAuthError('Password must be at least 6 characters.');
+      return;
+    }
+
+    let savedAccounts = [];
+    try {
+      savedAccounts = JSON.parse(localStorage.getItem('instagram_demo_accounts') || '[]');
+    } catch {
+      savedAccounts = [];
+    }
+    if (savedAccounts.some((item) => item.username === username) ||
+        ['riya.sharma', 'alex.codes', 'maya_travels'].includes(username)) {
+      setAuthError('This username is already taken.');
+      return;
+    }
+
+    const account = { username, password, fullName };
+    savedAccounts.push(account);
+    localStorage.setItem('instagram_demo_accounts', JSON.stringify(savedAccounts));
+
+    const session = {
+      username,
+      fullName,
+      avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150',
+    };
+    localStorage.setItem('instagram_demo_session', JSON.stringify(session));
+    setCurrentUser(session);
+    setAuthPassword('');
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem('instagram_demo_session');
+    setCurrentUser(null);
+    setAuthUsername('');
+    setAuthPassword('');
+    setAuthFullName('');
+    setAuthError('');
+  };
+
+  const updateSetting = (key) => {
+    setSettings((current) => {
+      const updated = { ...current, [key]: !current[key] };
+      localStorage.setItem('instagram_demo_settings', JSON.stringify(updated));
+      return updated;
+    });
+  };
 
   const toggleLike = async (id, forceLike = false) => {
     const currentPost = posts.find((post) => post.id === id);
@@ -192,6 +325,79 @@ export default function InstagramApp() {
     }
   };
 
+  if (!authChecked) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-neutral-50">
+        <Loader2 className="h-8 w-8 animate-spin text-neutral-400" />
+      </div>
+    );
+  }
+
+  if (!currentUser) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-neutral-50 px-4">
+        <div className="w-full max-w-sm space-y-4">
+          <div className="rounded-xl border border-neutral-200 bg-white px-8 py-10">
+            <h1 className="instagram-wordmark mb-8 text-center text-[42px] leading-none">Instagram</h1>
+            <form onSubmit={handleAuthSubmit} className="space-y-3">
+              {authMode === 'signup' && (
+                <input
+                  value={authFullName}
+                  onChange={(event) => setAuthFullName(event.target.value)}
+                  placeholder="Full Name"
+                  autoComplete="name"
+                  className="w-full rounded border border-neutral-300 bg-neutral-50 px-3 py-3 text-sm outline-none"
+                />
+              )}
+              <input
+                value={authUsername}
+                onChange={(event) => setAuthUsername(event.target.value)}
+                placeholder="Username"
+                autoComplete="username"
+                className="w-full rounded border border-neutral-300 bg-neutral-50 px-3 py-3 text-sm outline-none"
+              />
+              <input
+                type="password"
+                value={authPassword}
+                onChange={(event) => setAuthPassword(event.target.value)}
+                placeholder="Password"
+                autoComplete={authMode === 'login' ? 'current-password' : 'new-password'}
+                className="w-full rounded border border-neutral-300 bg-neutral-50 px-3 py-3 text-sm outline-none"
+              />
+              {authError && (
+                <p className="text-center text-sm text-red-500">{authError}</p>
+              )}
+              <button
+                type="submit"
+                className="w-full rounded-lg bg-sky-500 py-2.5 text-sm font-semibold text-white"
+              >
+                {authMode === 'login' ? 'Log in' : 'Sign up'}
+              </button>
+            </form>
+            {authMode === 'login' && (
+              <p className="mt-5 text-center text-xs text-neutral-500">
+                Demo: <strong>riya.sharma</strong> / <strong>instagram</strong>
+              </p>
+            )}
+          </div>
+          <div className="rounded-xl border border-neutral-200 bg-white px-6 py-5 text-center text-sm">
+            {authMode === 'login' ? "Don't have an account?" : 'Have an account?'}
+            <button
+              type="button"
+              onClick={() => {
+                setAuthMode(authMode === 'login' ? 'signup' : 'login');
+                setAuthError('');
+              }}
+              className="ml-1 font-semibold text-sky-500"
+            >
+              {authMode === 'login' ? 'Sign up' : 'Log in'}
+            </button>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-neutral-50 text-neutral-900 flex flex-col md:flex-row">
       {/* Desktop Left Sidebar */}
@@ -209,6 +415,7 @@ export default function InstagramApp() {
               { id: 'saved', label: 'Saved', icon: Bookmark },
               { id: 'notifications', label: 'Notifications', icon: Bell },
               { id: 'profile', label: 'Profile', icon: User },
+              { id: 'settings', label: 'Settings', icon: Settings },
             ].map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
@@ -233,14 +440,23 @@ export default function InstagramApp() {
 
         <div className="flex items-center gap-3 px-2 py-2">
           <img
-            src={INITIAL_STORIES[0].avatar}
+            src={currentUser.avatar}
             alt="avatar"
             className="w-9 h-9 rounded-full object-cover"
           />
-          <div className="text-sm">
-            <p className="font-semibold">riya.sharma</p>
-            <p className="text-neutral-500 text-xs">Mumbai, India</p>
+          <div className="min-w-0 flex-1 text-sm">
+            <p className="truncate font-semibold">{currentUser.username}</p>
+            <p className="truncate text-neutral-500 text-xs">{currentUser.fullName}</p>
           </div>
+          <button
+            type="button"
+            onClick={handleLogout}
+            aria-label="Log out"
+            title="Log out"
+            className="rounded-full p-2 text-neutral-500 hover:bg-neutral-100"
+          >
+            <LogOut className="h-5 w-5" />
+          </button>
         </div>
       </aside>
 
@@ -554,6 +770,52 @@ export default function InstagramApp() {
             </div>
           )}
 
+          {activeTab === 'settings' && (
+            <div className="px-4 sm:px-0">
+              <h2 className="text-xl font-bold mb-4">Settings</h2>
+              <div className="overflow-hidden rounded-xl border border-neutral-200 bg-white">
+                {[
+                  { key: 'account', label: 'Account', detail: 'Password, personal details and verification', icon: UserRound },
+                  { key: 'privacy', label: 'Privacy', detail: 'Account privacy, mentions and tags', icon: Lock },
+                  { key: 'notifications', label: 'Notifications', detail: 'Posts, stories, messages and calls', icon: Bell },
+                  { key: 'darkMode', label: 'Dark mode', detail: 'Reduce screen brightness', icon: Moon, toggle: true },
+                  { key: 'help', label: 'Help', detail: 'Support, safety and reporting', icon: CircleHelp },
+                ].map(({ key, label, detail, icon: Icon, toggle }) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => toggle && updateSetting(key)}
+                    className="flex w-full items-center gap-3 border-b border-neutral-100 px-4 py-4 text-left last:border-b-0 hover:bg-neutral-50"
+                  >
+                    <Icon className="h-5 w-5 text-neutral-700" />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold">{label}</p>
+                      <p className="mt-0.5 text-xs text-neutral-500">{detail}</p>
+                    </div>
+                    {toggle ? (
+                      <span className={`relative h-6 w-11 rounded-full transition ${settings[key] ? 'bg-sky-500' : 'bg-neutral-300'}`}>
+                        <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition ${settings[key] ? 'left-[22px]' : 'left-0.5'}`} />
+                      </span>
+                    ) : (
+                      <ChevronRight className="h-5 w-5 text-neutral-400" />
+                    )}
+                  </button>
+                ))}
+              </div>
+
+              <div className="mt-4 overflow-hidden rounded-xl border border-neutral-200 bg-white">
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="flex w-full items-center gap-3 px-4 py-4 text-left text-red-500 hover:bg-neutral-50"
+                >
+                  <LogOut className="h-5 w-5" />
+                  <span className="text-sm font-semibold">Log out</span>
+                </button>
+              </div>
+            </div>
+          )}
+
           {(activeTab === 'explore' || activeTab === 'saved') && (
             <div>
               <h2 className="text-lg font-bold mb-4 px-4 sm:px-0 capitalize">{activeTab}</h2>
@@ -576,20 +838,39 @@ export default function InstagramApp() {
             <div className="bg-white border border-neutral-200 sm:rounded-xl p-6">
               <div className="flex items-center gap-6 mb-6">
                 <img
-                  src={INITIAL_STORIES[0].avatar}
+                  src={currentUser.avatar}
                   alt="profile"
                   className="w-20 h-20 rounded-full object-cover"
                 />
                 <div>
-                  <h2 className="text-xl font-bold">riya.sharma</h2>
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-xl font-bold">{currentUser.username}</h2>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('settings')}
+                      aria-label="Open settings"
+                      title="Settings"
+                      className="rounded-full p-1.5 text-neutral-700 hover:bg-neutral-100"
+                    >
+                      <Settings className="h-5 w-5" />
+                    </button>
+                  </div>
                   <p className="text-sm text-neutral-600 mt-1">
-                    Mumbai | Travel & fashion creator ✨
+                    {currentUser.fullName}
                   </p>
                   <div className="flex gap-5 mt-3 text-sm">
                     <span><strong>{posts.length}</strong> posts</span>
                     <span><strong>1,420</strong> followers</span>
                     <span><strong>310</strong> following</span>
                   </div>
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="mt-4 flex items-center gap-2 rounded-lg border border-neutral-300 px-3 py-1.5 text-sm font-semibold"
+                  >
+                    <LogOut className="h-4 w-4" />
+                    Log out
+                  </button>
                 </div>
               </div>
               <div className="grid grid-cols-3 gap-1.5 border-t border-neutral-200 pt-4">

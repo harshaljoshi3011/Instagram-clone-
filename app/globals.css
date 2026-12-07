@@ -13,3 +13,9 @@ body {
   letter-spacing: -1.5px;
   color: #262626;
 }
+
+.instagram-dark,
+.instagram-dark body {
+  background: #0a0a0a;
+  color: #fafafa;
+}
