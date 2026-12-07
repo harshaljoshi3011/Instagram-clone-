@@ -89,23 +89,26 @@ export default function InstagramApp() {
   }, []);
 
   useEffect(() => {
-    try {
-      const savedSession = JSON.parse(localStorage.getItem('instagram_demo_session') || 'null');
-      if (savedSession) setCurrentUser(savedSession);
-      const savedSettings = JSON.parse(localStorage.getItem('instagram_demo_settings') || 'null');
-      if (savedSettings) setSettings((current) => ({ ...current, ...savedSettings }));
-    } catch {
-      localStorage.removeItem('instagram_demo_session');
-    } finally {
-      setAuthChecked(true);
+    async function restoreSession() {
+      try {
+        const res = await fetch('/api/auth', { cache: 'no-store' });
+        const data = await res.json();
+        if (res.ok && data.user) setCurrentUser(data.user);
+
+        const savedSettings = JSON.parse(localStorage.getItem('instagram_demo_settings') || 'null');
+        if (savedSettings) setSettings((current) => ({ ...current, ...savedSettings }));
+      } finally {
+        setAuthChecked(true);
+      }
     }
+    restoreSession();
   }, []);
 
   useEffect(() => {
     document.documentElement.classList.toggle('instagram-dark', settings.darkMode);
   }, [settings.darkMode]);
 
-  const handleAuthSubmit = (event) => {
+  const handleAuthSubmit = async (event) => {
     event.preventDefault();
     setAuthError('');
 
@@ -116,80 +119,43 @@ export default function InstagramApp() {
       return;
     }
 
-    if (authMode === 'login') {
-      const demoAccounts = [
-        { username: 'riya.sharma', password: 'instagram', fullName: 'Riya Sharma' },
-        { username: 'alex.codes', password: 'instagram', fullName: 'Alex Verma' },
-        { username: 'maya_travels', password: 'instagram', fullName: 'Maya Sharma' },
-      ];
-      let savedAccounts = [];
-      try {
-        savedAccounts = JSON.parse(localStorage.getItem('instagram_demo_accounts') || '[]');
-      } catch {
-        savedAccounts = [];
-      }
-
-      const account = [...demoAccounts, ...savedAccounts].find(
-        (item) => item.username === username && item.password === password
-      );
-      if (!account) {
-        setAuthError('Incorrect username or password.');
-        return;
-      }
-
-      const session = {
-        username: account.username,
-        fullName: account.fullName,
-        avatar: account.username === 'riya.sharma'
-          ? 'https://images.unsplash.com/photo-1616683693504-3ea7e9ad6fec?w=150'
-          : account.username === 'maya_travels'
-            ? 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150'
-            : 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150',
-      };
-      localStorage.setItem('instagram_demo_session', JSON.stringify(session));
-      setCurrentUser(session);
-      setAuthPassword('');
-      return;
-    }
-
     const fullName = authFullName.trim();
-    if (!fullName) {
+    if (authMode === 'signup' && !fullName) {
       setAuthError('Please enter your full name.');
       return;
     }
-    if (password.length < 6) {
+    if (authMode === 'signup' && password.length < 6) {
       setAuthError('Password must be at least 6 characters.');
       return;
     }
 
-    let savedAccounts = [];
     try {
-      savedAccounts = JSON.parse(localStorage.getItem('instagram_demo_accounts') || '[]');
-    } catch {
-      savedAccounts = [];
+      const res = await fetch('/api/auth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: authMode,
+          username,
+          password,
+          fullName,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Authentication failed');
+      setCurrentUser(data.user);
+      setAuthPassword('');
+      setAuthFullName('');
+    } catch (error) {
+      setAuthError(error.message);
     }
-    if (savedAccounts.some((item) => item.username === username) ||
-        ['riya.sharma', 'alex.codes', 'maya_travels'].includes(username)) {
-      setAuthError('This username is already taken.');
-      return;
-    }
-
-    const account = { username, password, fullName };
-    savedAccounts.push(account);
-    localStorage.setItem('instagram_demo_accounts', JSON.stringify(savedAccounts));
-
-    const session = {
-      username,
-      fullName,
-      avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150',
-    };
-    localStorage.setItem('instagram_demo_session', JSON.stringify(session));
-    setCurrentUser(session);
-    setAuthPassword('');
   };
 
-  const handleLogout = () => {
-    localStorage.removeItem('instagram_demo_session');
+  const handleLogout = async () => {
+    await fetch('/api/auth', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'logout' }),
+    }).catch(() => {});
     setCurrentUser(null);
     setAuthUsername('');
     setAuthPassword('');

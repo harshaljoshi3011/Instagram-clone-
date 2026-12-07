@@ -1,4 +1,6 @@
 {
+  "/api/posts/route": "app/api/posts/route.js",
+  "/api/auth/route": "app/api/auth/route.js",
   "/page": "app/page.js",
-  "/api/posts/route": "app/api/posts/route.js"
+  "/api/posts/[id]/like/route": "app/api/posts/[id]/like/route.js"
 }

@@ -9,8 +9,11 @@ CREATE TABLE IF NOT EXISTS users (
   full_name TEXT NOT NULL,
   avatar_url TEXT DEFAULT 'https://images.unsplash.com/photo-1616683693504-3ea7e9ad6fec?w=150',
   bio TEXT DEFAULT 'Full-Stack Builder 🚀',
+  password_hash TEXT,
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT;
 
 -- 2. Posts Table
 CREATE TABLE IF NOT EXISTS posts (
